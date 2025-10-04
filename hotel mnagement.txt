@@ -1,0 +1,385 @@
+// In IntelliJ IDEA, name the project as 'demo' and build java class named as 'HotelManagement'
+package com.example.demo;
+
+import javafx.application.Application;
+import javafx.geometry.*;
+import javafx.scene.Scene;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import javafx.scene.paint.Color;
+import javafx.scene.text.*;
+import javafx.stage.Stage;
+
+import java.io.*;
+import java.util.*;
+
+public class HotelManagement extends Application {
+    private static final String FILE_PATH = "guests.txt";
+    private static final Object fileLock = new Object();
+    private static final String PASSWORD = "123";
+
+    @Override
+    public void start(Stage stage) {
+        showLoginUI(stage);
+    }
+
+    private void showLoginUI(Stage stage) {
+        StackPane background = new StackPane();
+        background.setStyle("""
+            -fx-background-color: linear-gradient(to bottom right, #0f2027, #203a43, #2c5364);
+        """);
+
+        VBox card = new VBox(20);
+        card.setAlignment(Pos.CENTER);
+        card.setPadding(new Insets(40));
+        card.setMaxWidth(400);
+        card.setStyle("""
+            -fx-background-color: rgba(255, 255, 255, 0.15);
+            -fx-background-radius: 20;
+            -fx-border-radius: 20;
+            -fx-border-color: rgba(255, 255, 255, 0.3);
+            -fx-border-width: 1.2;
+        """);
+
+        Label icon = new Label("\uD83C\uDFE8");
+        icon.setFont(Font.font("Segoe UI Emoji", FontWeight.BOLD, 55));
+
+        Label hotelName = new Label("EliteStay Hotel");
+        hotelName.setFont(Font.font("Segoe UI", FontWeight.BOLD, 28));
+        hotelName.setTextFill(Color.WHITE);
+
+        Label subtitle = new Label("Admin Login");
+        subtitle.setFont(Font.font("Segoe UI", FontWeight.NORMAL, 16));
+        subtitle.setTextFill(Color.web("#eeeeee"));
+
+        PasswordField passwordField = new PasswordField();
+        passwordField.setPromptText("Enter password");
+        passwordField.setMaxWidth(250);
+
+        Label errorLabel = new Label();
+        errorLabel.setTextFill(Color.web("#ff6b6b"));
+
+        Button loginBtn = new Button("\uD83D\uDD13 Login");
+        loginBtn.setStyle("""
+            -fx-background-color: linear-gradient(to right, #00b09b, #96c93d);
+            -fx-background-radius: 12;
+            -fx-text-fill: white;
+            -fx-font-weight: bold;
+            -fx-padding: 10 25;
+        """);
+
+        loginBtn.setOnAction(e -> {
+            if (PASSWORD.equals(passwordField.getText())) {
+                showMainMenu(stage);
+            } else {
+                errorLabel.setText("Incorrect password. Try again.");
+                passwordField.clear();
+            }
+        });
+
+        VBox content = new VBox(10, subtitle, passwordField, loginBtn, errorLabel);
+        content.setAlignment(Pos.CENTER);
+
+        card.getChildren().addAll(icon, hotelName, content);
+        background.getChildren().add(card);
+
+        stage.setScene(new Scene(background, 600, 600));
+        stage.setTitle("EliteStay - Login");
+        stage.show();
+    }
+
+    private void showMainMenu(Stage stage) {
+        Label title = new Label("\uD83C\uDFE8 EliteStay Hotel Management");
+        title.setFont(Font.font("Segoe UI", FontWeight.BOLD, 26));
+        title.setTextFill(Color.web("#f1f1f1"));
+
+        Button manageGuests = fancyButton("\uD83D\uDCDC Manage Guests", "#6A1B9A");
+        Button roomStats = fancyButton("\uD83D\uDCCA Room Overview", "#00897B");
+
+        manageGuests.setOnAction(e -> showGuestMenu(stage));
+        roomStats.setOnAction(e -> showRoomStatsUI(stage));
+
+        VBox layout = new VBox(30, title, manageGuests, roomStats);
+        layout.setAlignment(Pos.CENTER);
+        layout.setPadding(new Insets(30));
+        layout.setStyle("-fx-background-color: linear-gradient(to bottom right, #0f2027, #203a43, #2c5364);");
+
+        stage.setScene(new Scene(layout, 600, 600));
+    }
+
+    private void showGuestMenu(Stage stage) {
+        Label label = headerLabel("Guest Management");
+
+        Button checkIn = fancyButton("\uD83D\uDECE\uFE0F Check In", "#6A1B9A");
+        Button checkOut = fancyButton("\uD83C\uDFC1 Check Out", "#AD1457");
+        Button view = fancyButton("\uD83D\uDCCB View Guests", "#00796B");
+        Button search = fancyButton("\uD83D\uDD0D Search Guest", "#0288D1");
+        Button delete = fancyButton("\uD83D\uDDD1\uFE0F Delete Guest", "#C62828");
+        Button back = fancyButton("\uD83D\uDD19 Back", "#607D8B");
+
+        checkIn.setOnAction(e -> showCheckInUI(stage));
+        checkOut.setOnAction(e -> showCheckOutUI(stage));
+        view.setOnAction(e -> showViewUI(stage));
+        search.setOnAction(e -> showSearchUI(stage));
+        delete.setOnAction(e -> showDeleteUI(stage));
+        back.setOnAction(e -> showMainMenu(stage));
+
+        VBox box = new VBox(12, label, checkIn, checkOut, view, search, delete, back);
+        commonLayout(stage, box);
+    }
+
+    private void showCheckInUI(Stage stage) {
+        Label label = headerLabel("Check-In Guest");
+
+        TextField name = new TextField(); name.setPromptText("Guest Name");
+        TextField room = new TextField(); room.setPromptText("Room Number");
+        TextField days = new TextField(); days.setPromptText("Days of Stay");
+        TextField contact = new TextField(); contact.setPromptText("Contact Number");
+
+        Button save = fancyButton("\uD83D\uDCBE Save", "#4CAF50");
+        Button back = fancyButton("\uD83D\uDD19 Back", "#607D8B");
+
+        save.setOnAction(e -> {
+            String guestName = name.getText().trim();
+            String roomNumber = room.getText().trim();
+            String numDays = days.getText().trim();
+            String contactNo = contact.getText().trim();
+
+            if (guestName.isEmpty() || roomNumber.isEmpty() || numDays.isEmpty() || contactNo.isEmpty()) {
+                showAlert("Error", "All fields are required.");
+                return;
+            }
+
+            boolean roomOccupied = false;
+
+            synchronized (fileLock) {
+                try (BufferedReader reader = new BufferedReader(new FileReader(FILE_PATH))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        String[] parts = line.split("\\|");
+                        if (parts.length >= 2 && parts[1].trim().equals(roomNumber)) {
+                            roomOccupied = true;
+                            break;
+                        }
+                    }
+                } catch (IOException ex) {
+                    showAlert("Error", "Could not check room availability.");
+                    return;
+                }
+
+                if (roomOccupied) {
+                    showAlert("Unavailable Room", "Room " + roomNumber + " is already occupied.");
+                    return;
+                }
+
+                try (PrintWriter pw = new PrintWriter(new FileWriter(FILE_PATH, true))) {
+                    String record = String.join(" | ", guestName, roomNumber, numDays, contactNo);
+                    pw.println(record);
+                    showAlert("Success", "Guest checked in successfully.");
+                    name.clear(); room.clear(); days.clear(); contact.clear();
+                } catch (IOException ex) {
+                    showAlert("Error", "Could not save guest.");
+                }
+            }
+        });
+
+        back.setOnAction(e -> showGuestMenu(stage));
+        VBox box = new VBox(12, label, name, room, days, contact, save, back);
+        commonLayout(stage, box);
+    }
+
+    private void showCheckOutUI(Stage stage) {
+        Label label = headerLabel("Check-Out Guest");
+        TextField name = new TextField(); name.setPromptText("Guest Name");
+        Button checkOut = fancyButton("\uD83C\uDFC1 Check Out", "#AD1457");
+        Button back = fancyButton("\uD83D\uDD19 Back", "#607D8B");
+
+        checkOut.setOnAction(e -> {
+            String guest = name.getText().trim().toLowerCase();
+            List<String> updated = new ArrayList<>();
+            boolean found = false;
+
+            synchronized (fileLock) {
+                try (BufferedReader reader = new BufferedReader(new FileReader(FILE_PATH))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        if (!line.toLowerCase().startsWith(guest + " | ")) {
+                            updated.add(line);
+                        } else found = true;
+                    }
+                } catch (IOException ex) {
+                    showAlert("Error", "Could not read file.");
+                    return;
+                }
+
+                try (PrintWriter writer = new PrintWriter(new FileWriter(FILE_PATH))) {
+                    for (String l : updated) writer.println(l);
+                } catch (IOException ex) {
+                    showAlert("Error", "Could not update file.");
+                    return;
+                }
+            }
+
+            name.clear();
+            showAlert("Result", found ? "Guest checked out." : "Guest not found.");
+        });
+
+        back.setOnAction(e -> showGuestMenu(stage));
+        VBox box = new VBox(12, label, name, checkOut, back);
+        commonLayout(stage, box);
+    }
+
+    private void showViewUI(Stage stage) {
+        Label label = headerLabel("All Guests");
+        TextArea area = new TextArea();
+        area.setEditable(false);
+
+        StringBuilder sb = new StringBuilder();
+        synchronized (fileLock) {
+            try (BufferedReader reader = new BufferedReader(new FileReader(FILE_PATH))) {
+                String line;
+                while ((line = reader.readLine()) != null) sb.append(line).append("\n");
+            } catch (IOException e) {
+                sb.append("No records found.");
+            }
+        }
+
+        area.setText(sb.toString());
+        Button back = fancyButton("\uD83D\uDD19 Back", "#607D8B");
+        back.setOnAction(e -> showGuestMenu(stage));
+
+        VBox box = new VBox(12, label, area, back);
+        commonLayout(stage, box);
+    }
+
+    private void showSearchUI(Stage stage) {
+        Label label = headerLabel("Search Guest");
+
+        TextField name = new TextField(); name.setPromptText("Enter guest name");
+        TextArea result = new TextArea(); result.setEditable(false);
+
+        Button search = fancyButton("\uD83D\uDD0D Search", "#0288D1");
+        Button back = fancyButton("\uD83D\uDD19 Back", "#607D8B");
+
+        search.setOnAction(e -> {
+            String guest = name.getText().trim().toLowerCase();
+            String res = "Guest not found.";
+            synchronized (fileLock) {
+                try (BufferedReader reader = new BufferedReader(new FileReader(FILE_PATH))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        if (line.toLowerCase().startsWith(guest + " | ")) {
+                            res = line;
+                            break;
+                        }
+                    }
+                } catch (IOException ex) {
+                    res = "Error reading file.";
+                }
+            }
+            name.clear();
+            result.setText(res);
+        });
+
+        back.setOnAction(e -> showGuestMenu(stage));
+        VBox box = new VBox(12, label, name, search, result, back);
+        commonLayout(stage, box);
+    }
+
+    private void showDeleteUI(Stage stage) {
+        Label label = headerLabel("Delete Guest Record");
+        TextField name = new TextField(); name.setPromptText("Enter name");
+        Button delete = fancyButton("\uD83D\uDDD1\uFE0F Delete", "#C62828");
+        Button back = fancyButton("\uD83D\uDD19 Back", "#607D8B");
+
+        delete.setOnAction(e -> {
+            String guest = name.getText().trim().toLowerCase();
+            List<String> updated = new ArrayList<>();
+            boolean found = false;
+
+            synchronized (fileLock) {
+                try (BufferedReader reader = new BufferedReader(new FileReader(FILE_PATH))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        if (!line.toLowerCase().startsWith(guest + " | ")) {
+                            updated.add(line);
+                        } else found = true;
+                    }
+                } catch (IOException ex) {
+                    showAlert("Error", "Could not read file.");
+                    return;
+                }
+
+                try (PrintWriter writer = new PrintWriter(new FileWriter(FILE_PATH))) {
+                    for (String l : updated) writer.println(l);
+                } catch (IOException ex) {
+                    showAlert("Error", "Could not update file.");
+                    return;
+                }
+            }
+
+            name.clear();
+            showAlert("Result", found ? "Guest deleted." : "Guest not found.");
+        });
+
+        back.setOnAction(e -> showGuestMenu(stage));
+        VBox box = new VBox(12, label, name, delete, back);
+        commonLayout(stage, box);
+    }
+
+    private void showRoomStatsUI(Stage stage) {
+        Label label = headerLabel("Room Overview");
+
+        int totalRooms = 100; // placeholder
+        int booked = 0;
+
+        synchronized (fileLock) {
+            try (BufferedReader reader = new BufferedReader(new FileReader(FILE_PATH))) {
+                while (reader.readLine() != null) booked++;
+            } catch (IOException ignored) {}
+        }
+
+        int available = totalRooms - booked;
+        TextArea area = new TextArea("Total Rooms: " + totalRooms + "\nBooked: " + booked + "\nAvailable: " + available);
+        area.setEditable(false);
+
+        Button back = fancyButton("\uD83D\uDD19 Back", "#607D8B");
+        back.setOnAction(e -> showMainMenu(stage));
+
+        VBox box = new VBox(12, label, area, back);
+        commonLayout(stage, box);
+    }
+
+    private Label headerLabel(String text) {
+        Label label = new Label(text);
+        label.setFont(Font.font("Verdana", FontWeight.BOLD, 22));
+        label.setTextFill(Color.web("#FFD700"));
+        return label;
+    }
+
+    private Button fancyButton(String text, String color) {
+        Button btn = new Button(text);
+        btn.setStyle("-fx-background-color: " + color + "; -fx-text-fill: white; -fx-font-size: 15px; -fx-font-weight: bold; -fx-background-radius: 12; -fx-padding: 10 20;");
+        btn.setPrefWidth(250);
+        return btn;
+    }
+
+    private void commonLayout(Stage stage, VBox box) {
+        box.setAlignment(Pos.CENTER);
+        box.setPadding(new Insets(30));
+        box.setStyle("-fx-background-color: linear-gradient(to bottom right, #0f2027, #203a43, #2c5364);");
+        stage.setScene(new Scene(box, 600, 600));
+    }
+
+    private void showAlert(String title, String msg) {
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        alert.setContentText(msg);
+        alert.showAndWait();
+    }
+
+    public static void main(String[] args) {
+        launch(args);
+    }
+}
